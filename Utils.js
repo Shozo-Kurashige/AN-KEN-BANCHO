@@ -26,6 +26,13 @@ function createError(code, message) {
 }
 
 /**
+ * サーバー側の共通ID生成（一意性優先のためUUIDベース）
+ */
+function generateId(prefix) {
+  return prefix + '_' + Utilities.getUuid();
+}
+
+/**
  * オブジェクトをヘッダーの順序に合わせて配列に変換する
  */
 function objectToArray(obj, headers) {
