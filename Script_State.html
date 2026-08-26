@@ -1,0 +1,145 @@
+<!-- ==========================================
+// Script_State.html (遅延読み込み・キャッシュ無効化対応版)
+// ========================================== -->
+<script>
+const State = {
+  projects: [],
+  currentProject: null, // { project: {...} } のみを保持
+  tabData: {
+    overview: { loaded: false, data: null },
+    conditions: { loaded: false, data: null },
+    estimate: { loaded: false, data: null },
+    approval: { loaded: false, data: null },
+    actuals: { loaded: false, data: null },
+    changes: { loaded: false, data: null },
+    billing: { loaded: false, data: null },
+    review: { loaded: false, data: null }
+  },
+  activeTab: '概要',
+  masters: [],
+
+  async loadProjects() {
+    this.projects = await API.call('getProjects');
+  },
+
+  /**
+   * 案件基本情報のみを取得する (旧loadProjectDetailの代替)
+   */
+  async loadProjectHeader(id) {
+    const res = await API.call('getProjectHeader', id);
+    this.currentProject = { project: res.project };
+    // 別案件を開く際にタブデータをリセット
+    this.resetAllTabs();
+  },
+
+  /**
+   * マスターデータの取得 (初回のみ)
+   */
+  async loadMasters() {
+    if (this.masters.length === 0) {
+      this.masters = await API.call('getMasters');
+    }
+  },
+
+  resetAllTabs() {
+    for (let key in this.tabData) {
+      this.tabData[key] = { loaded: false, data: null };
+    }
+  },
+
+  // ----------------------------------------------------------------
+  // タブ別遅延読み込みロジック
+  // ----------------------------------------------------------------
+  async loadTabData(tabName) {
+    const projectId = this.currentProject.project['案件ID'];
+    
+    switch (tabName) {
+      case '概要':
+        // 基本情報は loadProjectHeader で取得済み
+        this.tabData.overview.loaded = true;
+        break;
+      
+      case '現況':
+        if (!this.tabData.conditions.loaded) {
+          this.tabData.conditions.data = await API.call('getTabConditionsData', projectId);
+          this.tabData.conditions.loaded = true;
+        }
+        break;
+
+      case '見積':
+        if (!this.tabData.estimate.loaded) {
+          this.tabData.estimate.data = await API.call('getTabEstimateData', projectId);
+          this.tabData.estimate.loaded = true;
+        }
+        break;
+
+      case '承認':
+        if (!this.tabData.approval.loaded) {
+          this.tabData.approval.data = await API.call('fetchApprovalData', projectId);
+          this.tabData.approval.loaded = true;
+        }
+        break;
+
+      case '予実':
+        if (!this.tabData.actuals.loaded) {
+          this.tabData.actuals.data = await API.call('getTabActualsData', projectId);
+          this.tabData.actuals.loaded = true;
+        }
+        break;
+
+      case '変更':
+        if (!this.tabData.changes.loaded) {
+          this.tabData.changes.data = await API.call('getTabChangeOrdersData', projectId);
+          this.tabData.changes.loaded = true;
+        }
+        break;
+
+      case '請求':
+        if (!this.tabData.billing.loaded) {
+          this.tabData.billing.data = await API.call('getTabBillingData', projectId);
+          this.tabData.billing.loaded = true;
+        }
+        break;
+
+      case '振り返り':
+        if (!this.tabData.review.loaded) {
+          this.tabData.review.data = await API.call('getTabReviewData', projectId);
+          this.tabData.review.loaded = true;
+        }
+        break;
+    }
+  },
+
+  // ----------------------------------------------------------------
+  // キャッシュ無効化ルール (データ更新時に呼び出す)
+  // ----------------------------------------------------------------
+  invalidateEstimate() {
+    this.tabData.estimate.loaded = false;
+    this.tabData.approval.loaded = false;
+  },
+
+  invalidateApproval() {
+    this.tabData.approval.loaded = false;
+    this.tabData.billing.loaded = false;
+  },
+
+  invalidateActuals() {
+    this.tabData.actuals.loaded = false;
+    this.tabData.review.loaded = false;
+  },
+
+  invalidateChanges() {
+    this.tabData.changes.loaded = false;
+    this.tabData.billing.loaded = false;
+    this.tabData.review.loaded = false;
+  },
+
+  invalidateBilling() {
+    this.tabData.billing.loaded = false;
+  },
+
+  invalidateReview() {
+    this.tabData.review.loaded = false;
+  }
+};
+</script>

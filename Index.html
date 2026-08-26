@@ -1,0 +1,22 @@
+<!-- ==========================================
+// Index.html
+// ========================================== -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <base target="_top">
+  <?!= include('Style'); ?>
+</head>
+<body>
+  <div id="toast-container"></div>
+  <div id="app">
+    <div class="loading">読込中...</div>
+  </div>
+
+  <?!= include('Script_Api'); ?>
+  <?!= include('Script_State'); ?>
+  <?!= include('Script_Components'); ?>
+  <?!= include('Script_Main'); ?>
+</body>
+</html>

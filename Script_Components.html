@@ -1,0 +1,568 @@
+<!-- ==========================================
+// Script_Components.html
+// ========================================== -->
+<script>
+const UI = {
+  app: document.getElementById('app'),
+  
+  showToast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast'; t.textContent = msg;
+    document.getElementById('toast-container').appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+  },
+
+  render() {
+    if (!State.currentProject) {
+      this.renderProjectList();
+    } else {
+      this.renderProjectDetail();
+    }
+  },
+
+  renderProjectList() {
+    let html = `<div class="container"><h2>案件一覧</h2>`;
+    State.projects.forEach(p => {
+      html += `<div class="card" onclick="Main.openProject('${p['案件ID']}')" style="cursor:pointer">
+        <h3>${p['案件名']}</h3>
+        <p>ステータス: ${p['現在ステータス']} / 顧客: ${p['顧客名']}</p>
+      </div>`;
+    });
+    html += `</div>`;
+    this.app.innerHTML = html;
+  },
+
+  renderProjectDetail() {
+    const p = State.currentProject.project;
+    const tabs = ['概要', '現況', '見積', '承認', '予実', '変更', '請求', '振り返り'];
+    
+    let html = `
+      <div class="container">
+        <div class="header">
+          <div>
+            <h2>${p['案件名']}</h2>
+            <p>ステータス: ${p['現在ステータス']} | 請求予定額: ¥${Number(p['請求予定額'] || 0).toLocaleString()}</p>
+          </div>
+          <button onclick="Main.backToList()">一覧へ戻る</button>
+        </div>
+        <div class="tabs">
+          ${tabs.map(t => `<div class="tab ${State.activeTab === t ? 'active' : ''}" onclick="Main.switchTab('${t}')">${t}</div>`).join('')}
+        </div>
+        <div id="tab-content"></div>
+      </div>
+    `;
+    this.app.innerHTML = html;
+    this.renderTabContent();
+  },
+
+  renderTabContent() {
+    const content = document.getElementById('tab-content');
+    switch (State.activeTab) {
+      case '概要': this.renderOverview(content); break;
+      case '現況': this.renderConditions(content); break;
+      case '見積': this.renderEstimate(content); break;
+      case '承認': this.renderApproval(content); break;
+      case '予実': this.renderActuals(content); break;
+      case '変更': this.renderChangeOrders(content); break;
+      case '請求': this.renderBilling(content); break;
+      case '振り返り': this.renderReviews(content); break;
+      default: content.innerHTML = `<div class="card"><p>${State.activeTab}タブはデモ用に省略されています。</p></div>`;
+    }
+  },
+
+  renderOverview(container) {
+    const p = State.currentProject.project;
+    const isEditing = State.overviewEditing || false;
+
+    if (isEditing) {
+      container.innerHTML = `
+        <div class="card" style="position: relative;">
+          <h3>概要</h3>
+          <div style="position: absolute; top: 15px; right: 15px;">
+            <button onclick="Main.saveOverview()" style="background:var(--brand-dark); color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer;" title="保存">💾 保存</button>
+            <button onclick="Main.cancelEditOverview()" style="background:#ccc; color:black; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; margin-left:5px;" title="キャンセル">✖️</button>
+          </div>
+          <div style="margin-top: 15px;">
+            <p><strong>案件名:</strong><br>
+              <input type="text" id="edit-project-name" value="${p['案件名']}" style="width: 100%; max-width: 400px; margin-top: 5px; margin-bottom: 15px; padding: 8px;">
+            </p>
+            <p><strong>顧客名:</strong><br>
+              <input type="text" id="edit-customer-name" value="${p['顧客名']}" style="width: 100%; max-width: 200px; margin-top: 5px; margin-bottom: 15px; padding: 8px;">
+            </p>
+            <p><strong>工事目的／困りごと:</strong><br>
+              <textarea id="edit-purpose" style="width: 100%; height: 80px; margin-top: 5px; margin-bottom: 15px; padding: 8px;">${p['工事目的'] || ''}</textarea>
+            </p>
+            <hr style="border:none; border-top:1px dashed #ccc; margin: 15px 0;">
+            <p style="color: #666;"><strong>現在ステータス:</strong> ${p['現在ステータス']} <span style="font-size:0.8em;">(編集不可)</span></p>
+            <p style="color: #666;"><strong>見積金額:</strong> ¥${Number(p['見積金額'] || 0).toLocaleString()} <span style="font-size:0.8em;">(編集不可)</span></p>
+          </div>
+        </div>
+      `;
+    } else {
+      container.innerHTML = `
+        <div class="card" style="position: relative;">
+          <h3>概要</h3>
+          <div style="position: absolute; top: 15px; right: 15px;">
+            <button onclick="Main.editOverview()" style="background:transparent; border:none; font-size:1.5em; cursor:pointer;" title="編集">✏️</button>
+          </div>
+          <p><strong>案件名:</strong> ${p['案件名']}</p>
+          <p><strong>顧客名:</strong> ${p['顧客名']}</p>
+          <p><strong>工事目的／困りごと:</strong> ${p['工事目的'] || '未設定'}</p>
+          <p><strong>現在ステータス:</strong> ${p['現在ステータス']}</p>
+          <p><strong>見積金額:</strong> ¥${Number(p['見積金額'] || 0).toLocaleString()}</p>
+        </div>
+      `;
+    }
+  },
+
+  renderConditions(container) {
+    const data = State.tabData.conditions.data;
+    if (!data) return;
+
+    const conditions = data.conditions || [];
+    const issues = data.issues || [];
+
+    let condHtml = `<ul style="line-height: 1.8; list-style-type: none; padding: 0;">`;
+    conditions.forEach(c => {
+      const id = c['現況ID'];
+      if (State.editingConditionId === id) {
+        condHtml += `
+          <li style="margin-bottom: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: #fff;">
+            <input type="text" id="edit-cond-cat-${id}" value="${c['カテゴリ']}" style="width: 100px; margin-right: 5px;" placeholder="カテゴリ">
+            <input type="text" id="edit-cond-item-${id}" value="${c['条件項目']}" style="width: 120px; margin-right: 5px;" placeholder="条件項目">
+            <input type="text" id="edit-cond-content-${id}" value="${c['内容']}" style="width: 250px; margin-right: 5px;" placeholder="内容">
+            <button onclick="Main.saveCondition('${id}')" style="background:var(--brand-dark); color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer;" title="保存">💾</button>
+            <button onclick="Main.cancelEditCondition()" style="background:#ccc; color:black; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; margin-left:5px;" title="キャンセル">✖️</button>
+          </li>`;
+      } else {
+        condHtml += `
+          <li style="margin-bottom: 5px; display: flex; align-items: center;">
+            <span style="display:inline-block; width: 120px; color:#666;">【${c['カテゴリ']}】</span>
+            <strong style="display:inline-block; width: 140px;">${c['条件項目']}:</strong>
+            <span style="flex:1;">${c['内容']}</span>
+            <button onclick="Main.editCondition('${id}')" style="background:transparent; border:none; cursor:pointer;" title="編集">✏️</button>
+          </li>`;
+      }
+    });
+    condHtml += `</ul>`;
+
+    let issueHtml = '';
+    issues.forEach(issue => {
+      const id = issue['課題ID'];
+      if (State.editingIssueId === id) {
+        issueHtml += `
+          <div style="margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: #fff;">
+            <select id="edit-issue-imp-${id}" style="margin-right: 5px;">
+              <option value="高" ${issue['重要度']==='高'?'selected':''}>高</option>
+              <option value="中" ${issue['重要度']==='中'?'selected':''}>中</option>
+              <option value="低" ${issue['重要度']==='低'?'selected':''}>低</option>
+            </select>
+            <input type="text" id="edit-issue-content-${id}" value="${issue['確認事項']}" style="width: 300px; margin-right: 5px;" placeholder="確認事項">
+            <button onclick="Main.saveIssue('${id}')" style="background:var(--brand-dark); color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer;">💾</button>
+            <button onclick="Main.cancelEditIssue()" style="background:#ccc; color:black; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; margin-left:5px;">✖️</button>
+          </div>`;
+      } else {
+        const color = issue['重要度']==='高' ? 'red' : (issue['重要度']==='中' ? 'orange' : 'green');
+        issueHtml += `
+          <div class="inline-warning" style="margin-top: 10px; display: flex; align-items: center;">
+            <strong style="color: ${color}; margin-right: 10px;">[重要度: ${issue['重要度']}]</strong>
+            <span style="flex:1;">${issue['確認事項']}</span>
+            <button onclick="Main.editIssue('${id}')" style="background:transparent; border:none; cursor:pointer;" title="編集">✏️</button>
+          </div>`;
+      }
+    });
+
+    container.innerHTML = `
+      <div class="card">
+        <h3>現況条件</h3>
+        ${condHtml}
+        <h4 style="margin-top: 20px; border-bottom: 1px solid #ccc; padding-bottom: 5px;">問題点・確認事項</h4>
+        ${issueHtml}
+      </div>
+    `;
+  },
+
+  renderEstimate(container) {
+    const items = State.tabData.estimate?.data?.estimateItems || [];
+    let totalAmount = 0;
+    let totalLabor = 0;
+    
+    let itemsHtml = '';
+    items.forEach(item => {
+      totalAmount += Number(item['金額'] || 0);
+      const master = State.masters.find(m => m['工事項目ID'] === item['工種ID']);
+      const isLabor = master && master['積算区分'] === '人工';
+      if (isLabor) totalLabor += Number(item['数量'] || 0);
+      
+      itemsHtml += `
+        <tr style="border-bottom:1px solid #eee;">
+          <td style="padding:8px;">${master ? master['工事項目名'] : item['工種ID']}</td>
+          <td style="padding:8px; text-align:right;">${item['数量']} ${isLabor ? '人工' : '式/個'}</td>
+          <td style="padding:8px; text-align:right;">¥${Number(item['金額'] || 0).toLocaleString()}</td>
+          <td style="padding:8px; text-align:center;">
+            <button onclick="Main.deleteEstimateItem('${item['明細ID']}')" style="background:transparent; border:none; cursor:pointer;" title="削除">🗑️</button>
+          </td>
+        </tr>`;
+    });
+
+    if (items.length === 0) {
+      itemsHtml = `<tr><td colspan="4" style="padding:15px; text-align:center; color:#666;">明細はまだありません</td></tr>`;
+    }
+
+    let html = `
+      <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+        <div style="flex: 2; min-width: 300px;">
+          <div class="card" style="background:#f4f7f5; border-left: 5px solid var(--brand-dark);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:1.1em; color:var(--brand-dark);">見積合計: <strong style="font-size:1.3em;">¥${totalAmount.toLocaleString()}</strong></span>
+              <span style="font-size:1.1em; color:var(--brand-light);">総予定人工: <strong style="font-size:1.3em;">${totalLabor} 人工</strong></span>
+            </div>
+          </div>
+          
+          <div class="card">
+            <h3 style="margin-top:0;">明細追加</h3>
+            <select id="est-master" onchange="Main.onChangeEstimateMaster()" style="width:100%; margin-bottom:15px; padding:8px;">
+              <option value="">工種（マスター）を選択してください</option>
+              ${State.masters.map(m => `<option value="${m['工事項目ID']}">${m['工事項目名']} [区分: ${m['積算区分']}]</option>`).join('')}
+            </select>
+            
+            <div id="est-input-area" style="display:flex; gap:10px; margin-bottom:15px; align-items:center;">
+              <p style="color:#666; font-size:0.9em;">工種を選択すると、入力欄が表示されます。</p>
+            </div>
+            
+            <div id="est-action-area" style="margin-bottom:15px;">
+              <button onclick="Main.addEstimateItem()" style="background:var(--accent-green); color:white; padding:8px 20px; border:none; border-radius:4px; cursor:pointer; font-weight:bold; font-size:1.1em;">明細を追加</button>
+            </div>
+            
+            <div id="est-warning-area"></div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-top:0;">見積明細</h3>
+            <table style="width:100%; font-size:0.95em; border-collapse: collapse;">
+              <thead>
+                <tr style="background:#f3f3f3; text-align:left;">
+                  <th style="padding:8px;">工種</th>
+                  <th style="padding:8px; text-align:right;">数量/人工</th>
+                  <th style="padding:8px; text-align:right;">金額</th>
+                  <th style="padding:8px; text-align:center;">操作</th>
+                </tr>
+              </thead>
+              <tbody>${itemsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="flex: 1; min-width: 250px;">
+          <div class="card" style="background: #fffbea; border-left: 4px solid #f39c12; position:sticky; top:20px;">
+            <h3 style="margin-top:0; color:#d35400;">現場の事実・リスク</h3>
+            <p style="font-size:0.85em; color:#666; margin-bottom:10px;">積算判断の根拠となる現況や課題にチェックを入れてください。</p>
+            <div id="est-context-panel">
+               ${this.generateContextPanelHtml()}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    container.innerHTML = html;
+  },
+
+  generateContextPanelHtml() {
+    const conditions = State.tabData.conditions?.data?.conditions || [];
+    const issues = State.tabData.conditions?.data?.issues || [];
+    
+    let html = `<div style="max-height: 500px; overflow-y: auto; padding-right:5px;">`;
+    
+    html += `<h4 style="margin: 10px 0 5px 0; border-bottom:1px solid #ccc;">現況条件</h4>`;
+    if (conditions.length === 0) html += `<p style="font-size:0.8em; color:#999;">データなし</p>`;
+    conditions.forEach(c => {
+      // ★現況IDが存在しない場合は、代わりに「条件項目」の値をvalueに入れる
+      const val = c['現況ID'] || c['条件項目']; 
+      
+      html += `<label style="display:block; margin-bottom:6px; padding:4px; background:#fff; border:1px solid #eee; border-radius:4px; cursor:pointer;">
+        <input type="checkbox" class="est-cond-check" value="${val}">
+        <span style="font-size:0.85em;"><strong>[${c['カテゴリ']}]</strong> ${c['内容']}</span>
+      </label>`;
+    });
+    
+    html += `</div>`;
+    return html;
+  },
+
+  renderInlineWarning(evalData) {
+    const area = document.getElementById('est-warning-area');
+    const diffText = evalData.category === '人工' 
+      ? `人工差: ${evalData.differenceRates.labor > 0 ? '+' : ''}${evalData.differenceRates.labor}%`
+      : `単価差: ${evalData.differenceRates.unitPrice > 0 ? '+' : ''}${evalData.differenceRates.unitPrice}%`;
+
+    area.innerHTML = `
+      <div class="inline-warning" style="background:#fff3cd; border:1px solid #ffeeba; padding:15px; border-radius:4px; margin-top: 15px;">
+        <strong style="color:#856404; display:block; margin-bottom:5px;">⚠️ 標準値から外れています（${diffText}）</strong>
+        <p style="font-size:0.9em; margin-bottom:10px;">右側のパネルから関連する現場の事実（現況・課題）にチェックを入れ、具体的な理由を言語化してください。</p>
+        
+        <select id="reason-category" style="margin-bottom:10px; width:100%; padding:6px;">
+          <option value="RC_001">現場条件_搬入経路</option>
+          <option value="RC_002">現場条件_設備配管</option>
+          <option value="RC_003">現場条件_躯体・下地</option>
+          <option value="RC_015">その他</option>
+        </select>
+        
+        <textarea id="reason-text" class="inline-reason-input" placeholder="例: 右パネルの現況通り、3階・ELVなし・階段90段のため追加人工を見込む" style="width:100%; height:60px; padding:8px; margin-bottom:10px;"></textarea>
+        
+        <button onclick="Main.saveEstimateReason()" style="background:#d35400; color:white; padding:8px 15px; border:none; border-radius:4px; cursor:pointer;">理由と根拠を保存して明細追加</button>
+      </div>
+    `;
+    
+    // 追加ボタンを一時的に隠す
+    document.getElementById('est-action-area').style.display = 'none';
+  },
+
+  renderApproval(container) {
+    const project = State.currentProject.project;
+    const isApproved = project['現在ステータス'] === '着工前';
+    
+    // 1. サマリーと明細の計算
+    const items = State.tabData.estimate?.data?.estimateItems || [];
+    let totalAmount = 0;
+    let itemsHtml = '';
+    
+    items.forEach(item => {
+      totalAmount += Number(item['金額'] || 0);
+      const master = State.masters ? State.masters.find(m => m['工事項目ID'] === item['工種ID']) : null;
+      itemsHtml += `
+        <tr style="border-bottom:1px solid #eee;">
+          <td style="padding:6px;">${master ? master['工事項目名'] : item['工種ID']}</td>
+          <td style="padding:6px; text-align:right;">${item['数量']}</td>
+          <td style="padding:6px; text-align:right;">¥${Number(item['金額'] || 0).toLocaleString()}</td>
+        </tr>`;
+    });
+    if (items.length === 0) itemsHtml = `<tr><td colspan="3" style="padding:10px; text-align:center;">明細なし</td></tr>`;
+
+    // 2. 差異理由の抽出
+    let reasonsHtml = '';
+    if (State.reviewComparison) {
+      Object.keys(State.reviewComparison).forEach(cat => {
+        const estReasons = State.reviewComparison[cat].estimate || [];
+        estReasons.forEach(r => {
+           const targetItemId = r['見積明細ID'] || r['明細ID'];
+           const item = items.find(i => i['明細ID'] === targetItemId);
+           const master = item && State.masters ? State.masters.find(m => m['工事項目ID'] === item['工種ID']) : null;
+           const itemName = master ? master['工事項目名'] : (item ? item['工種ID'] : '');
+
+           reasonsHtml += `
+             <div style="background:#fff3cd; border:1px solid #ffeeba; padding:10px; margin-bottom:10px; border-radius:4px; font-size:0.9em;">
+               ${itemName ? `<div style="font-weight:bold; color:#2c3e50; margin-bottom:4px;">${itemName}</div>` : ''}
+               <strong style="color:#856404;">⚠️ 理由:</strong> ${r['差異理由']}<br>
+               <span style="color:#666; font-size:0.85em;">[明細ID: ${targetItemId}]</span>
+             </div>`;
+        });
+      });
+    }
+    if (!reasonsHtml) reasonsHtml = '<p style="color:#666; font-size:0.9em;">差異理由が登録された明細はありません。</p>';
+
+    // 3. フォームの初期値設定（最新が「差戻」ならセット）
+    const history = State.approvalHistory || [];
+    let defaultAssignee = '';
+    let defaultComment = '';
+    
+    if (history.length > 0 && history[0]['ステータス'] === '差戻') {
+      defaultAssignee = history[0]['承認者'];
+      defaultComment = history[0]['コメント'];
+    }
+
+    // 4. 判定エリアの描画（承認済みならロックする）
+    let formHtml = '';
+    if (isApproved) {
+      formHtml = `
+        <div style="padding:20px; background:#e8f5e9; border:1px solid #c8e6c9; border-radius:4px; text-align:center;">
+          <h3 style="color:#2e7d32; margin-top:0;">✅ 承認済み（着工前）</h3>
+          <p style="font-size:1.1em; font-weight:bold;">確定した総見積金額: ¥${totalAmount.toLocaleString()}</p>
+        </div>
+      `;
+    } else {
+      formHtml = `
+        <div style="padding:15px; background:#fff; border:1px solid var(--border); border-radius:4px;">
+          <h4 style="margin-top:0; border-bottom:1px solid #ccc; padding-bottom:5px;">社内承認アクション</h4>
+          
+          <div style="margin-bottom:15px; padding:10px; background:#f9f9f9; border-radius:4px;">
+            <label style="margin-right:20px; font-weight:bold; cursor:pointer;">
+              <input type="radio" name="approval-status" value="承認" checked> 🔵 承認 (着工前へ)
+            </label>
+            <label style="font-weight:bold; color:#d32f2f; cursor:pointer;">
+              <input type="radio" name="approval-status" value="差戻"> 🔴 差戻 (見積へ)
+            </label>
+          </div>
+          
+          <div style="margin-bottom:15px;">
+            <label style="display:block; font-size:0.9em; color:#666; margin-bottom:5px;">担当者名</label>
+            <input type="text" id="approval-assignee" value="${defaultAssignee}" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;" placeholder="例: 山田太郎">
+          </div>
+          
+          <div style="margin-bottom:15px;">
+            <label style="display:block; font-size:0.9em; color:#666; margin-bottom:5px;">コメント</label>
+            <textarea id="approval-comment" style="width:100%; height:80px; padding:8px; border:1px solid #ccc; border-radius:4px;" placeholder="確認事項や差戻理由を入力...">${defaultComment}</textarea>
+          </div>
+          
+          <button onclick="Main.submitApproval()" style="width:100%; background:#2c3e50; color:white; padding:10px; border:none; border-radius:4px; font-size:1.1em; cursor:pointer; font-weight:bold;">この内容で確定する</button>
+        </div>
+      `;
+    }
+
+    // 全体のレイアウト組み立て
+    container.innerHTML = `
+      <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+        
+        <!-- 左カラム：見積内容の確認 -->
+        <div style="flex: 2; min-width: 300px;">
+          <div class="card" style="background:#f4f7f5; border-left: 5px solid var(--brand-dark);">
+            <h3 style="margin-top:0;">見積サマリー</h3>
+            <div style="font-size:1.1em; color:var(--brand-dark);">
+              総見積金額: <strong style="font-size:1.5em;">¥${totalAmount.toLocaleString()}</strong>
+            </div>
+          </div>
+          
+          <div class="card" style="margin-top:15px;">
+            <h3 style="margin-top:0;">見積明細一覧</h3>
+            <table style="width:100%; font-size:0.95em; border-collapse: collapse;">
+              <thead>
+                <tr style="background:#f3f3f3; text-align:left;">
+                  <th style="padding:6px;">工種</th>
+                  <th style="padding:6px; text-align:right;">数量/人工</th>
+                  <th style="padding:6px; text-align:right;">金額</th>
+                </tr>
+              </thead>
+              <tbody>${itemsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 右カラム：理由確認とアクション -->
+        <div style="flex: 1; min-width: 250px;">
+          <div class="card" style="margin-bottom:15px;">
+            <h3 style="margin-top:0; color:#d35400;">要確認の明細（差異理由）</h3>
+            ${reasonsHtml}
+          </div>
+          
+          ${formHtml}
+        </div>
+        
+      </div>
+    `;
+  },
+
+  renderActuals(container) {
+    container.innerHTML = `
+      <div class="card">
+        <h3>実績入力</h3>
+        <p><strong>予定人工:</strong> 2</p>
+        <input type="number" id="actual-labor" placeholder="実績人工を入力 (例: 4)" style="width: 200px;" />
+        <button onclick="Main.calcVariance()">差異確認</button>
+        <div id="variance-area"></div>
+      </div>
+    `;
+  },
+
+  renderVarianceArea(diff) {
+    const area = document.getElementById('variance-area');
+    area.innerHTML = `
+      <div class="inline-warning" style="margin-top:15px;">
+        <strong>差異発生: ${diff > 0 ? '+' : ''}${diff} 人工</strong>
+        <p>差異理由カテゴリと理由を登録してください。</p>
+        <select id="var-reason-category">
+          <option value="RC_001">現場条件_搬入経路</option>
+          <option value="RC_005">事前確認困難</option>
+        </select>
+        <input type="text" id="var-reason-text" class="inline-reason-input" placeholder="例: 階段の踊り場が想定より狭かった" />
+        <button onclick="Main.saveVarianceReason()">差異理由を登録</button>
+      </div>
+    `;
+  },
+
+  renderChangeOrders(container) {
+    container.innerHTML = `
+      <div class="card">
+        <h3>変更・追加工事 登録</h3>
+        <input type="text" id="co-content" value="階段搬入困難のためベランダ搬入へ変更" style="width:100%; margin-bottom: 10px;" />
+        <div style="display:flex; gap:10px; margin-bottom: 10px; flex-wrap: wrap;">
+          <input type="number" id="co-labor" placeholder="追加人工" />
+          <input type="number" id="co-material" placeholder="追加材料費" />
+          <input type="number" id="co-outsource" placeholder="追加外注費" />
+        </div>
+        <div style="margin-bottom:15px;">
+          <label><input type="checkbox" id="co-billable" checked /> 請求反映対象とする</label>
+        </div>
+        <button onclick="Main.saveChangeOrder()">登録</button>
+      </div>
+    `;
+  },
+
+  renderBilling(container) {
+    const inv = State.tabData.billing.data?.invoices;
+    
+    if (!inv || !inv['当初契約額']) {
+      container.innerHTML = `
+        <div class="card">
+          <h3>請求内訳</h3>
+          <div class="inline-warning" style="margin-bottom: 15px;">
+            <strong>当初契約額が未確定です</strong>
+            <p>承認完了後、見積金額をベースに当初契約額を確定させてください。</p>
+            <button onclick="Main.confirmInitialContract()" style="margin-top: 10px;">デモ用：契約額を確定する</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+    
+    const base = Number(inv['当初契約額']);
+    const changes = State.tabData.billing.data?.changeOrders || [];
+    let billingTargetDiff = 0;
+    changes.forEach(c => {
+      if (c['ステータス'] === '請求反映済') {
+        billingTargetDiff += Number(c['追加費用']) || 0;
+      }
+    });
+    
+    const diff = Math.max(Number(inv['変更増減額'] || 0), billingTargetDiff);
+    const addAmount = diff > 0 ? diff : 0;
+    const subAmount = diff < 0 ? Math.abs(diff) : 0;
+    const finalAmount = base + diff;
+    
+    container.innerHTML = `
+      <div class="card">
+        <h3>請求内訳</h3>
+        <div class="billing-breakdown">
+          <div>当初契約額:</div><div style="text-align:right">¥${base.toLocaleString()}</div>
+          <div>変更増額 (請求反映済の追加工事):</div><div style="text-align:right; color:var(--accent)">+ ¥${addAmount.toLocaleString()}</div>
+          <div>減額・値引き:</div><div style="text-align:right; color:blue">- ¥${subAmount.toLocaleString()}</div>
+          <div class="billing-total">最終請求額: <span style="float:right">¥${finalAmount.toLocaleString()}</span></div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderReviews(container) {
+    container.innerHTML = `
+      <div class="card">
+        <h3>振り返り</h3>
+        <div style="display:flex; gap:20px; flex-wrap: wrap;">
+          <div style="flex:1; min-width: 280px; background:#f9f9f9; padding:15px; border-radius:4px; border: 1px solid var(--border);">
+            <h4 style="margin-top:0; color:var(--primary);">見積時の理由</h4>
+            <p><strong>カテゴリ:</strong> 現場条件_搬入経路</p>
+            <p><strong>理由:</strong> 3階階段搬入のため人工追加</p>
+          </div>
+          <div style="flex:1; min-width: 280px; background:#fdf2f0; padding:15px; border-radius:4px; border: 1px solid var(--border);">
+            <h4 style="margin-top:0; color:var(--accent);">施工後の差異理由</h4>
+            <p><strong>カテゴリ:</strong> 現場条件_搬入経路</p>
+            <p><strong>理由:</strong> 階段の踊り場が想定より狭かった</p>
+          </div>
+        </div>
+        <div style="margin-top:20px;">
+          <h4>次回確認事項</h4>
+          <textarea id="review-next-action" style="width:100%; height:80px; padding: 10px; border: 1px solid var(--border); border-radius: 4px;" placeholder="例: 3階・ELVなし・大型設備案件では、踊り場の切り返し寸法まで現調する"></textarea>
+          <button onclick="Main.saveReviewAction()" style="margin-top:10px;">保存</button>
+        </div>
+      </div>
+    `;
+  }
+};
+</script>

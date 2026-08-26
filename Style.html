@@ -1,0 +1,36 @@
+<!-- ==========================================
+// Style.html
+// ========================================== -->
+<style>
+  :root { --bg: #ffffff; --text: #333333; --border: #e0e0e0; --primary: #2c3e50; --accent: #e74c3c; }
+  body { font-family: sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 0; font-size: 18px; }
+  * { box-sizing: border-box; }
+  
+  /* Layout */
+  .container { padding: 20px; max-width: 1200px; margin: 0 auto; }
+  .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 20px; }
+  
+  /* Tabs */
+  .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+  .tab { padding: 15px 20px; cursor: pointer; font-weight: bold; color: #666; white-space: nowrap; }
+  .tab.active { color: var(--primary); border-bottom: 3px solid var(--primary); }
+  
+  /* Cards & Forms */
+  .card { border: 1px solid var(--border); padding: 20px; border-radius: 8px; margin-bottom: 20px; }
+  input, select, button { font-size: 16px; padding: 12px; margin: 5px 0; border: 1px solid var(--border); border-radius: 4px; }
+  button { background: var(--primary); color: white; border: none; cursor: pointer; }
+  button.secondary { background: #95a5a6; }
+  
+  /* Inline Warning & Reason */
+  .inline-warning { background: #fdf2f0; border-left: 4px solid var(--accent); padding: 10px; margin-top: 10px; }
+  .inline-reason-input { width: 100%; margin-top: 10px; }
+  
+  /* Billing Breakdown */
+  .billing-breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #f9f9f9; padding: 15px; border-radius: 8px; }
+  .billing-total { font-size: 1.5em; font-weight: bold; color: var(--primary); grid-column: span 2; border-top: 2px solid var(--border); padding-top: 10px; margin-top: 10px; }
+  
+  /* Utils */
+  .hidden { display: none !important; }
+  #toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; }
+  .toast { background: var(--primary); color: white; padding: 15px 20px; border-radius: 4px; margin-bottom: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+</style>

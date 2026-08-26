@@ -1,0 +1,437 @@
+<!-- ==========================================
+// Script_Main.html
+// ========================================== -->
+<script>
+const Main = {
+  async init() {
+    const startTime = performance.now();
+    try {
+      await State.loadProjects();
+      UI.render();
+      console.log(`[PERF] 案件一覧表示完了: ${(performance.now() - startTime).toFixed(2)} ms`);
+    } catch (e) { UI.showToast(e.message); }
+  },
+  
+  async openProject(id) {
+    const startTime = performance.now();
+    UI.app.innerHTML = '<div class="loading">読込中...</div>';
+    
+    try {
+      await State.loadProjectHeader(id);
+      console.log(`[PERF] 案件基本情報取得: ${(performance.now() - startTime).toFixed(2)} ms`);
+      
+      State.activeTab = '概要';
+      await State.loadTabData('概要');
+      
+      UI.render();
+      console.log(`[PERF] 案件詳細初回描画完了: ${(performance.now() - startTime).toFixed(2)} ms`);
+    } catch(e) {
+      UI.showToast(e.message);
+    }
+  },
+  
+  backToList() {
+    State.currentProject = null;
+    UI.render();
+  },
+  
+  async switchTab(tab) {
+    const startTime = performance.now();
+    State.activeTab = tab;
+    
+    const content = document.getElementById('tab-content');
+    if (content) content.innerHTML = '<div style="padding:20px; text-align:center; color:#666;">データを取得しています...</div>';
+
+    try {
+      if (tab === '見積') {
+         await State.loadMasters(); 
+      }
+      await State.loadTabData(tab);
+      
+      // 承認タブ処理：実際の呼び出しに繋げます
+      if (tab === '承認') {
+        const pId = State.currentProject.project['案件ID'];
+        const appRes = await API.call('fetchApprovalData', pId);
+        State.approvalHistory = appRes.history || [];
+        
+        const revRes = await API.call('fetchReviewComparison', pId);
+        State.reviewComparison = revRes; 
+      }
+      
+      UI.renderProjectDetail();
+      console.log(`[PERF] ${tab} タブ表示完了: ${(performance.now() - startTime).toFixed(2)} ms`);
+    } catch (e) {
+      UI.showToast(e.message);
+    }
+  },
+
+  // ★ 新規追加：承認・差戻アクションの送信処理
+  async submitApproval() {
+    const status = document.querySelector('input[name="approval-status"]:checked').value;
+    const assignee = document.getElementById('approval-assignee').value;
+    const comment = document.getElementById('approval-comment').value;
+
+    if (!assignee) return UI.showToast('担当者名を入力してください');
+
+    // 確定時の総見積金額を計算
+    const items = State.tabData.estimate?.data?.estimateItems || [];
+    let totalAmount = 0;
+    items.forEach(item => totalAmount += Number(item['金額'] || 0));
+
+    try {
+      await API.call('processApproval', {
+        案件ID: State.currentProject.project['案件ID'],
+        判定: status,
+        担当者: assignee,
+        コメント: comment,
+        総見積金額: totalAmount
+      });
+      
+      UI.showToast(`${status} 処理が完了しました`);
+      
+      // 案件情報と承認履歴を再取得して画面を更新
+      await State.loadProjectHeader(State.currentProject.project['案件ID']);
+      const appRes = await API.call('fetchApprovalData', State.currentProject.project['案件ID']);
+      State.approvalHistory = appRes.history || [];
+      
+      UI.renderProjectDetail();
+    } catch(e) {
+      UI.showToast(e.message);
+    }
+  },
+
+  // --- 概要タブの編集関連 ---
+  editOverview() {
+    State.overviewEditing = true;
+    UI.renderProjectDetail();
+  },
+
+  cancelEditOverview() {
+    State.overviewEditing = false;
+    UI.renderProjectDetail();
+  },
+
+  async saveOverview() {
+    try {
+      const name = document.getElementById('edit-project-name').value;
+      const customer = document.getElementById('edit-customer-name').value;
+      const purpose = document.getElementById('edit-purpose').value;
+      const projectId = State.currentProject.project['案件ID'];
+
+      const updateData = {
+        "案件名": name,
+        "顧客名": customer,
+        "工事目的": purpose
+      };
+
+      await API.call('updateProjectInfo', projectId, updateData);
+      
+      State.currentProject.project['案件名'] = name;
+      State.currentProject.project['顧客名'] = customer;
+      State.currentProject.project['工事目的'] = purpose;
+      State.overviewEditing = false;
+      
+      UI.showToast('変更が保存されました');
+      UI.renderProjectDetail();
+      State.loadProjects(); 
+    } catch (e) {
+      UI.showToast(e.message);
+    }
+  },
+
+  // --- 現況タブの編集関連 ---
+  editCondition(id) {
+    State.editingConditionId = id;
+    UI.renderProjectDetail();
+  },
+  cancelEditCondition() {
+    State.editingConditionId = null;
+    UI.renderProjectDetail();
+  },
+  async saveCondition(id) {
+    try {
+      const category = document.getElementById(`edit-cond-cat-${id}`).value;
+      const item = document.getElementById(`edit-cond-item-${id}`).value;
+      const content = document.getElementById(`edit-cond-content-${id}`).value;
+      
+      await API.call('updateProjectCondition', id, { "カテゴリ": category, "条件項目": item, "内容": content });
+      
+      State.tabData.conditions.loaded = false;
+      State.editingConditionId = null;
+      await State.loadTabData('現況');
+      
+      UI.showToast('現況を保存しました');
+      UI.renderProjectDetail();
+    } catch (e) { UI.showToast(e.message); }
+  },
+
+  // --- 問題点タブの編集関連 ---
+  editIssue(id) {
+    State.editingIssueId = id;
+    UI.renderProjectDetail();
+  },
+  cancelEditIssue() {
+    State.editingIssueId = null;
+    UI.renderProjectDetail();
+  },
+  async saveIssue(id) {
+    try {
+      const importance = document.getElementById(`edit-issue-imp-${id}`).value;
+      const content = document.getElementById(`edit-issue-content-${id}`).value;
+      
+      await API.call('updateProjectIssue', id, { "重要度": importance, "確認事項": content });
+      
+      State.tabData.conditions.loaded = false;
+      State.editingIssueId = null;
+      await State.loadTabData('現況');
+      
+      UI.showToast('問題点を保存しました');
+      UI.renderProjectDetail();
+    } catch (e) { UI.showToast(e.message); }
+  },
+
+  // --- 見積タブのロジック ---
+  onChangeEstimateMaster() {
+    const masterId = document.getElementById('est-master').value;
+    const area = document.getElementById('est-input-area');
+    const warningArea = document.getElementById('est-warning-area');
+    
+    // 表示のリセット
+    warningArea.innerHTML = ''; 
+    const actionArea = document.getElementById('est-action-area');
+    if (actionArea) actionArea.style.display = 'block';
+
+    if (!masterId) {
+      area.innerHTML = '<p style="color:#666; font-size:0.9em;">工種を選択すると、入力欄が表示されます。</p>';
+      this.highlightContext('');
+      return;
+    }
+
+    const master = State.masters.find(m => m['工事項目ID'] === masterId);
+    const category = master['積算区分'] || '材料';
+    const stdPrice = Number(master['標準単価']) || 0;
+    const stdLabor = Number(master['標準人工']) || 0;
+
+    if (category === '人工') {
+      area.innerHTML = `
+        <input type="number" id="est-labor" placeholder="予定人工 (標準:${stdLabor})" style="width:140px; padding:6px;" />
+        <span style="line-height:2.0; font-size:0.9em;">人工 × ¥${stdPrice.toLocaleString()} (単価)</span>
+        <input type="hidden" id="est-qty" value="1" />
+        <input type="hidden" id="est-price" value="${stdPrice}" />
+      `;
+    } else {
+      area.innerHTML = `
+        <input type="number" id="est-qty" placeholder="数量" style="width:80px; padding:6px;" />
+        <span style="line-height:2.0; font-size:0.9em;">${master['単位'] || '式'} × </span>
+        <input type="number" id="est-price" placeholder="入力単価" value="${stdPrice}" style="width:100px; padding:6px;" />
+        <span style="line-height:2.0; font-size:0.9em;">円</span>
+        <input type="hidden" id="est-labor" value="0" />
+      `;
+    }
+    
+    this.highlightContext(master['確認必須条件'] || '');
+  },
+
+  highlightContext(keywords) {
+    const checks = document.querySelectorAll('.est-cond-check, .est-issue-check');
+    checks.forEach(chk => {
+      const label = chk.parentElement;
+      label.style.backgroundColor = '#fff';
+      label.style.border = '1px solid #eee';
+    });
+
+    if (!keywords) return;
+    const keys = keywords.split('、').map(k => k.trim()).filter(k => k);
+    
+    checks.forEach(chk => {
+      const text = chk.nextElementSibling.textContent;
+      const match = keys.some(k => text.includes(k));
+      if (match) {
+        const label = chk.parentElement;
+        label.style.backgroundColor = '#e3f2fd'; 
+        label.style.border = '1px solid #90caf9';
+      }
+    });
+  },
+
+  // ★ 新規追加：明細追加ボタンのアクション
+  async addEstimateItem() {
+    const masterId = document.getElementById('est-master').value;
+    if (!masterId) return UI.showToast('工種を選択してください');
+    
+    const laborInput = document.getElementById('est-labor');
+    const priceInput = document.getElementById('est-price');
+    
+    const labor = laborInput ? Number(laborInput.value) : undefined;
+    const price = priceInput ? Number(priceInput.value) : undefined;
+    
+    try {
+      // 1. まず裏側で自動的に閾値判定を行う
+      const res = await API.call('evaluateEstimateThreshold', masterId, price, labor);
+      
+      if (!res.requiresReason) {
+        // 2-A. 標準値内ならそのまま保存完了させる（ワンクリック）
+        await this._saveEstimateFull(false);
+      } else {
+        // 2-B. 標準値から外れている場合のみ、警告と理由入力を表示する
+        UI.renderInlineWarning(res);
+      }
+    } catch (e) { UI.showToast(e.message); }
+  },
+
+  // UIで「理由と根拠を保存して明細追加」が押された時
+  async saveEstimateReason() {
+    if (!document.getElementById('reason-text').value) {
+      return UI.showToast('差異理由を入力してください');
+    }
+    await this._saveEstimateFull(true);
+  },
+
+  async _saveEstimateFull(hasReason) {
+    try {
+      const projectId = State.currentProject.project['案件ID'];
+      const masterId = document.getElementById('est-master').value;
+      const master = State.masters.find(m => m['工事項目ID'] === masterId);
+      
+      const qty = Number(document.getElementById('est-qty').value) || 0;
+      const price = Number(document.getElementById('est-price').value) || 0;
+      const labor = Number(document.getElementById('est-labor').value) || 0;
+      
+      const isLabor = master['積算区分'] === '人工';
+      const amount = isLabor ? (labor * price) : (qty * price);
+
+      const itemId = 'EST_' + new Date().getTime();
+
+      const itemData = {
+        案件ID: projectId,
+        明細ID: itemId,
+        工種ID: masterId,
+        数量: isLabor ? labor : qty,
+        単価: price,
+        金額: amount
+      };
+      await API.call('saveEstimateItem', itemData);
+
+      if (hasReason) {
+        const condIds = Array.from(document.querySelectorAll('.est-cond-check:checked')).map(e => e.value).join(',');
+        const issueIds = Array.from(document.querySelectorAll('.est-issue-check:checked')).map(e => e.value).join(',');
+        
+        const reasonData = {
+          案件ID: projectId,
+          見積明細ID: itemId,
+          理由カテゴリID: document.getElementById('reason-category').value,
+          差異理由: document.getElementById('reason-text').value,
+          関連現況ID: condIds,
+          関連課題ID: issueIds
+        };
+        await API.call('saveEstimateReason', reasonData);
+      }
+
+      UI.showToast('明細を追加しました');
+      
+      State.invalidateEstimate();
+      await State.loadTabData('見積');
+      UI.renderProjectDetail();
+
+    } catch(e) { 
+      UI.showToast(e.message); 
+    }
+  },
+
+  // ------------------------------------
+  // 以下は変更なし
+  // ------------------------------------
+  async deleteEstimateItem(itemId) {
+    if(!confirm('この明細を削除しますか？')) return;
+    try {
+      await API.call('deleteEstimateItem', itemId);
+      UI.showToast('明細を削除しました');
+      State.invalidateEstimate();
+      await State.loadTabData('見積');
+      UI.renderProjectDetail();
+    } catch(e) {
+      UI.showToast(e.message);
+    }
+  },
+
+  async confirmInitialContract() {
+    try {
+      const project = State.currentProject.project;
+      const amount = Number(project['見積金額']) > 0 ? Number(project['見積金額']) : 500000;
+      
+      await API.call('createInitialInvoice', project['案件ID'], amount);
+      UI.showToast('当初契約額を確定しました');
+      
+      State.invalidateApproval();
+      await State.loadProjectHeader(project['案件ID']);
+      UI.renderProjectDetail();
+    } catch(e) { 
+      UI.showToast(e.message); 
+    }
+  },
+
+  calcVariance() {
+    const actual = Number(document.getElementById('actual-labor').value);
+    const planned = 2; // デモ用
+    const diff = actual - planned;
+    
+    if (diff !== 0) {
+      UI.renderVarianceArea(diff);
+    } else {
+      UI.showToast('予定通りの実績です');
+      document.getElementById('variance-area').innerHTML = '';
+    }
+  },
+
+  async saveVarianceReason() {
+    try {
+      await API.call('saveVarianceEvent', {
+        案件ID: State.currentProject.project['案件ID'],
+        明細ID: 'EST_DEMO',
+        理由カテゴリID: document.getElementById('var-reason-category').value,
+        差異理由: document.getElementById('var-reason-text').value,
+        責任区分: '事前確認困難'
+      });
+      UI.showToast('差異理由を登録しました');
+      document.getElementById('variance-area').innerHTML = '<p style="color:green; margin-top:10px;">登録完了</p>';
+      
+      State.invalidateActuals();
+    } catch(e) { UI.showToast(e.message); }
+  },
+
+  async saveChangeOrder() {
+    try {
+      const isBillable = document.getElementById('co-billable').checked;
+      const labor = Number(document.getElementById('co-labor').value || 0);
+      const material = Number(document.getElementById('co-material').value || 0);
+      const outsource = Number(document.getElementById('co-outsource').value || 0);
+      const addCost = material + outsource; 
+
+      await API.call('saveChangeOrder', {
+        案件ID: State.currentProject.project['案件ID'],
+        内容: document.getElementById('co-content').value,
+        追加人工: labor,
+        追加費用: addCost,
+        ステータス: isBillable ? '請求反映済' : '未反映'
+      });
+      UI.showToast('変更・追加工事を登録しました');
+      
+      State.invalidateChanges();
+    } catch(e) { UI.showToast(e.message); }
+  },
+
+  async saveReviewAction() {
+    try {
+      await API.call('saveReview', {
+        案件ID: State.currentProject.project['案件ID'],
+        次回確認事項: document.getElementById('review-next-action').value
+      });
+      UI.showToast('次回確認事項を保存しました');
+      
+      State.invalidateReview();
+    } catch(e) { UI.showToast(e.message); }
+  }
+};
+
+window.onload = () => Main.init();
+</script>
