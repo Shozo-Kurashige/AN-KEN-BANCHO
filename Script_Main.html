@@ -225,6 +225,7 @@ const Main = {
         <span style="line-height:2.0; font-size:0.9em;">${master['単位'] || '式'} × </span>
         <input type="number" id="est-price" placeholder="入力単価" value="${stdPrice}" style="width:100px; padding:6px;" />
         <span style="line-height:2.0; font-size:0.9em;">円</span>
+        <input type="number" id="est-planned-labor" placeholder="予定人工(任意、標準:${stdLabor})" style="width:170px; padding:6px;" />
         <input type="hidden" id="est-labor" value="0" />
       `;
     }
@@ -296,9 +297,20 @@ const Main = {
       const qty = Number(document.getElementById('est-qty').value) || 0;
       const price = Number(document.getElementById('est-price').value) || 0;
       const labor = Number(document.getElementById('est-labor').value) || 0;
-      
+
       const isLabor = master['積算区分'] === '人工';
       const amount = isLabor ? (labor * price) : (qty * price);
+
+      // 予定人工は数量とは別概念。人工区分は入力人工をそのまま、
+      // 材料・経費区分は任意入力欄の値（未入力なら空欄）を使用する。
+      let plannedLabor;
+      if (isLabor) {
+        plannedLabor = labor;
+      } else {
+        const plannedLaborInput = document.getElementById('est-planned-labor');
+        const rawPlannedLabor = plannedLaborInput ? plannedLaborInput.value : '';
+        plannedLabor = rawPlannedLabor === '' ? '' : Number(rawPlannedLabor);
+      }
 
       const itemId = 'EST_' + new Date().getTime();
 
@@ -306,9 +318,10 @@ const Main = {
         案件ID: projectId,
         明細ID: itemId,
         工種ID: masterId,
-        数量: isLabor ? labor : qty,
+        数量: qty,
         単価: price,
-        金額: amount
+        金額: amount,
+        予定人工: plannedLabor
       };
       await API.call('saveEstimateItem', itemData);
 

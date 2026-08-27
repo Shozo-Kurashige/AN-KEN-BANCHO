@@ -192,12 +192,14 @@ const UI = {
       totalAmount += Number(item['金額'] || 0);
       const master = State.masters.find(m => m['工事項目ID'] === item['工種ID']);
       const isLabor = master && master['積算区分'] === '人工';
-      if (isLabor) totalLabor += Number(item['数量'] || 0);
-      
+      // 予定人工列（新仕様）が未設定の旧データは数量へフォールバック
+      const laborForDisplay = item['予定人工'] ?? item['数量'] ?? 0;
+      if (isLabor) totalLabor += Number(laborForDisplay || 0);
+
       itemsHtml += `
         <tr style="border-bottom:1px solid #eee;">
           <td style="padding:8px;">${master ? master['工事項目名'] : item['工種ID']}</td>
-          <td style="padding:8px; text-align:right;">${item['数量']} ${isLabor ? '人工' : '式/個'}</td>
+          <td style="padding:8px; text-align:right;">${isLabor ? laborForDisplay + ' 人工' : item['数量'] + ' 式/個'}</td>
           <td style="padding:8px; text-align:right;">¥${Number(item['金額'] || 0).toLocaleString()}</td>
           <td style="padding:8px; text-align:center;">
             <button onclick="Main.deleteEstimateItem('${item['明細ID']}')" style="background:transparent; border:none; cursor:pointer;" title="削除">🗑️</button>
@@ -329,10 +331,13 @@ const UI = {
     items.forEach(item => {
       totalAmount += Number(item['金額'] || 0);
       const master = State.masters ? State.masters.find(m => m['工事項目ID'] === item['工種ID']) : null;
+      const isLabor = master && master['積算区分'] === '人工';
+      // 予定人工列（新仕様）が未設定の旧データは数量へフォールバック
+      const qtyForDisplay = isLabor ? (item['予定人工'] ?? item['数量'] ?? 0) : item['数量'];
       itemsHtml += `
         <tr style="border-bottom:1px solid #eee;">
           <td style="padding:6px;">${master ? master['工事項目名'] : item['工種ID']}</td>
-          <td style="padding:6px; text-align:right;">${item['数量']}</td>
+          <td style="padding:6px; text-align:right;">${qtyForDisplay}</td>
           <td style="padding:6px; text-align:right;">¥${Number(item['金額'] || 0).toLocaleString()}</td>
         </tr>`;
     });

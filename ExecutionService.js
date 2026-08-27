@@ -31,7 +31,7 @@ function createActualsSnapshot(projectId) {
           案件ID: projectId,
           見積明細ID: itemId,
           工種ID: item.工種ID,
-          予定人工: item.数量 || 0, // 工種に応じた予定量（人工/数量）
+          予定人工: item.予定人工 || 0, // 見積明細の予定人工（数量とは別概念）
           実績人工: "",             // 初期値は空欄（未入力）
           更新日時: now
         };
